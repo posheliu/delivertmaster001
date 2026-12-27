@@ -1,5 +1,15 @@
-const RATE_PER_HOUR = 245; 
-const MIN_AMOUNT = 45; 
+// 單價 = 基本時薪 × 機車損耗率 / 60 (每分鐘)；依「訂單開始時間」分段，舊單用舊費率
+const VEHICLE_LOSS_RATE = 1.25;   // 機車損耗率
+const RATE_SCHEDULE = [
+    // 2026/12/28 11:00 起：基本時薪 205 (= 256.25/小時)，最低保障 47.01
+    { from: new Date(2026, 11, 28, 11, 0, 0).getTime(), baseWage: 205, minAmount: 47.01 },
+    // 舊費率：基本時薪 196 (= 245/小時)，最低保障 45
+    { from: 0, baseWage: 196, minAmount: 45 }
+];
+function getRateInfo(ts = Date.now()) {
+    const s = RATE_SCHEDULE.find(x => ts >= x.from) || RATE_SCHEDULE[RATE_SCHEDULE.length - 1];
+    return { baseWage: s.baseWage, ratePerHour: Math.round(s.baseWage * VEHICLE_LOSS_RATE * 100) / 100, minAmount: s.minAmount };
+}
 const DAYS_MAP = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
 const STORE_LIST = [
