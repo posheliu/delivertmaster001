@@ -166,9 +166,11 @@ const FLAME_SVG = `<svg class="boost-flame" viewBox="0 0 24 24" aria-hidden="tru
 function clampMultiplier(v) { let n = parseFloat(v); if (isNaN(n)) n = 1; n = Math.min(5, Math.max(1, n)); return Math.round(n * 100) / 100; }
 function getCurrentMultiplier() { return clampMultiplier(settings.multiplier); }
 // 基本金額 (含最低保障) × 倍率
-function calcOrderAmount(billableMins, multiplier = 1) {
-    let base = Math.ceil(((billableMins / 60) * RATE_PER_HOUR) * 100 + 0.0001) / 100;
-    if (base < MIN_AMOUNT) base = MIN_AMOUNT;
+function calcOrderAmount(billableMins, multiplier = 1, ts = Date.now()) {
+    const rate = getRateInfo(ts);
+    // 單價 = 基本時薪 × 機車損耗率 / 60 × 分鐘
+    let base = Math.ceil((billableMins * rate.baseWage * VEHICLE_LOSS_RATE / 60) * 100 + 0.0001) / 100;
+    if (base < rate.minAmount) base = rate.minAmount;
     return Math.round(base * clampMultiplier(multiplier) * 100) / 100;
 }
 
@@ -1290,7 +1292,7 @@ function updateMultiplierUI(m) {
     range.value = m;
     range.style.setProperty('--fill', `${((m - 1) / 4) * 100}%`);
     document.getElementById('multiplier-input').value = m.toFixed(2);
-    document.getElementById('multiplier-preview').innerText = `最低金額試算：$${MIN_AMOUNT} × ${m.toFixed(2)} = ${fmtMoney(calcOrderAmount(0, m))}`;
+    document.getElementById('multiplier-preview').innerText = `最低金額試算：$${getRateInfo().minAmount} × ${m.toFixed(2)} = ${fmtMoney(calcOrderAmount(0, m))}`;
 }
 function setMultiplier(v) {
     const m = clampMultiplier(v);
@@ -1776,7 +1778,7 @@ async function stopTimer(id) {
     const timer = activeTimers[index], endTime = Date.now(), diffMins = Math.max(1, Math.round((endTime - timer.startTime) / 60000)); 
     const billableMins = Math.max(diffMins, timer.estimatedTime || 0);
     const multiplier = getCurrentMultiplier();
-    const amount = calcOrderAmount(billableMins, multiplier);
+    const amount = calcOrderAmount(billableMins, multiplier, timer.startTime);
     const endDateObj = new Date(endTime); 
     historyRecords.push({ id: timer.id, dateKey: getDateKey(endTime), year: endDateObj.getFullYear(), month: endDateObj.getMonth() + 1, day: endDateObj.getDate(), dayOfWeek: DAYS_MAP[endDateObj.getDay()], startTimeStr: formatTime(new Date(timer.startTime)), endTimeStr: formatTime(endDateObj), durationMins: diffMins, estimatedTime: timer.estimatedTime || 0, amount: Number(amount.toFixed(2)), multiplier: multiplier, startTs: timer.startTime, timestamp: endTime, storeName: timer.storeName || '', orderNumber: timer.orderNumber || '' }); 
     activeTimers.splice(index, 1); 
@@ -1807,7 +1809,7 @@ function confirmCancelTimer(action) {
         const timer = activeTimers[index], endTime = Date.now(), diffMins = Math.max(1, Math.round((endTime - timer.startTime) / 60000)); 
         const billableMins = Math.max(diffMins, timer.estimatedTime || 0);
         const multiplier = getCurrentMultiplier();
-        const amount = calcOrderAmount(billableMins, multiplier);
+        const amount = calcOrderAmount(billableMins, multiplier, timer.startTime);
         const endDateObj = new Date(endTime); 
         
         historyRecords.push({ 
@@ -1872,7 +1874,7 @@ async function editHistoryEstimatedTime(id) {
         if (!isNaN(num) && num >= 0) { 
             record.estimatedTime = num; 
             const billableMins = Math.max(record.durationMins, num); 
-            const amount = calcOrderAmount(billableMins, record.multiplier || 1);
+            const amount = calcOrderAmount(billableMins, record.multiplier || 1, getRecordStartTs(record));
             record.amount = Number(amount.toFixed(2)); 
             localStorage.setItem(getStoreKey('order_history_records'), JSON.stringify(historyRecords)); 
             renderWeeklyData(); 
@@ -2328,7 +2330,7 @@ function getPunctualityStats(records, startMs, endMs, buffer) {
         totalActual += actual; totalEstimatedWithBuffer += limit;
         
         totalActualAmount += r.amount;
-        totalEstimatedAmount += calcOrderAmount(r.estimatedTime, r.multiplier || 1);
+        totalEstimatedAmount += calcOrderAmount(r.estimatedTime, r.multiplier || 1, getRecordStartTs(r));
     });
 
     const onTimeRate = (onTimeCount / validRecords.length) * 100;
